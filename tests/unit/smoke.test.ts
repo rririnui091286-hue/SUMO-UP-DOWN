@@ -1,4 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../src/audio/Audio', () => {
+  class AudioSystem {
+    play = vi.fn();
+    unlock = vi.fn();
+    startMusic = vi.fn();
+    setMusicMuted = vi.fn();
+    isMusicMuted = vi.fn(() => false);
+  }
+  return { AudioSystem };
+});
 import { Game } from '../../src/game/Game';
 import { ObstacleManager } from '../../src/game/obstacles';
 import { GameState } from '../../src/game/state';
