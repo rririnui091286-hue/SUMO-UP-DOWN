@@ -42,6 +42,9 @@ export class Game {
   private visualDebug = false;
   private pausedByVisibility = false;
   private hasUserInteracted = false;
+  private pixelPerfectEnabled = true;
+  private debugAabbOnly = false;
+  private debugFootpointEnabled = false;
   private lastInput: InputSnapshot = {
     upHeld: false,
     upPressedThisFrame: false,
@@ -57,7 +60,7 @@ export class Game {
     this.canvas = canvas;
     this.ui = ui;
     this.renderer = renderer;
-    this.groundY = canvas.clientHeight - Game.BASELINE_OFFSET;
+    this.groundY = canvas.clientHeight - Game.BASELINE_OFFSET - Game.WORLD_GROUND_VISUAL_OFFSET;
     this.player = new Player(this.groundY);
     this.obstacles = new ObstacleManager(canvas.clientWidth, this.groundY);
     this.ui.setResumeHandler(() => this.resume());
@@ -71,11 +74,24 @@ export class Game {
       const debugWindow = window as Window & {
         __debug?: {
           forceGameOver: () => void;
+          togglePixelPerfect: () => void;
+          toggleAabbOnly: () => void;
+          toggleFootpointDebug: () => void;
         };
       };
       debugWindow.__debug = {
         forceGameOver: () => {
           this.forceGameOver();
+        },
+        togglePixelPerfect: () => {
+          this.pixelPerfectEnabled = !this.pixelPerfectEnabled;
+        },
+        toggleAabbOnly: () => {
+          this.debugAabbOnly = !this.debugAabbOnly;
+        },
+        toggleFootpointDebug: () => {
+          this.debugFootpointEnabled = !this.debugFootpointEnabled;
+          this.renderer.setFootpointDebug(this.debugFootpointEnabled);
         }
       };
     }
@@ -248,11 +264,14 @@ export class Game {
       xOffset = (Math.random() * 2 - 1) * 4;
       yOffset = (Math.random() * 2 - 1) * 3;
     }
+    if (import.meta.env.DEV) {
+      this.renderer.setDebugRenderOffset(xOffset, yOffset);
+    }
 
     const bgSpeed = this.state === GameState.RUNNING ? this.speed : 0;
     this.renderer.clear();
     this.renderer.drawBackground(bgSpeed, this.renderTimeSeconds, this.speedBase, this.speedMax);
-    const visualGroundY = this.groundY - Game.WORLD_GROUND_VISUAL_OFFSET;
+    const visualGroundY = this.groundY;
     this.renderer.drawGround(visualGroundY);
     const playerBox = this.player.getBoundingBox();
     const renderState = this.player.getRenderState();
@@ -275,14 +294,18 @@ export class Game {
       deathProgress
     );
     if (this.visualDebug) {
-      this.renderer.drawDebugBox(
+      this.renderer.drawDebugLabeledRect(
         playerBox.x + xOffset,
         playerBox.y + yOffset,
         playerBox.width,
         playerBox.height,
-        '#ffeb3b'
+        '#ffeb3b',
+        'playerBox'
       );
       this.renderer.drawDebugLine(this.groundY, '#ff5252');
+      if (import.meta.env.DEV) {
+        this.renderer.drawPixelPerfectDebugRects();
+      }
     }
     for (const obstacle of this.obstacles.getObstacles()) {
       this.renderer.drawObstacle(
@@ -295,12 +318,13 @@ export class Game {
         obstacle.type
       );
       if (this.visualDebug) {
-        this.renderer.drawDebugBox(
+        this.renderer.drawDebugLabeledRect(
           obstacle.x + xOffset,
           obstacle.y + yOffset,
           obstacle.width,
           obstacle.height,
-          '#4dd0e1'
+          '#4dd0e1',
+          'obstacleBox'
         );
       }
     }
@@ -356,17 +380,39 @@ export class Game {
           isGrounded: boolean;
         },
         obstacleRect: { x: number; y: number; width: number; height: number },
-        type: 'JUMP_OVER' | 'SLIDE_UNDER'
+        type: 'JUMP_OVER' | 'SLIDE_UNDER',
+        yOffset: number
       ) => boolean | null;
     };
+    const yOffset = 0;
     let anyHit = false;
     for (const obstacle of this.obstacles.getObstacles()) {
+      const aabbHit = this.intersects(playerBox, obstacle);
+      let pixelHit: boolean | null = null;
       let hit: boolean | null = null;
-      if (rendererAny.pixelPerfectHit) {
-        hit = rendererAny.pixelPerfectHit(playerBox, renderState, obstacle, obstacle.type);
+      if (!this.debugAabbOnly && rendererAny.pixelPerfectHit && this.pixelPerfectEnabled) {
+        pixelHit = rendererAny.pixelPerfectHit(playerBox, renderState, obstacle, obstacle.type, yOffset);
+        hit = pixelHit;
       }
       if (hit === null) {
-        hit = this.intersects(playerBox, obstacle);
+        hit = aabbHit;
+      }
+      if (import.meta.env.DEV) {
+        const playerCenter = playerBox.x + playerBox.width * 0.5;
+        const obstacleCenter = obstacle.x + obstacle.width * 0.5;
+        if (Math.abs(playerCenter - obstacleCenter) < 200) {
+          console.assert(
+            Number.isFinite(playerBox.y) && Number.isFinite(obstacle.y),
+            'Invalid rect Y'
+          );
+          console.log('[collision]', {
+            playerBox,
+            obstacle: { x: obstacle.x, y: obstacle.y, width: obstacle.width, height: obstacle.height, type: obstacle.type },
+            aabbHit,
+            pixelHit,
+            hit
+          });
+        }
       }
       if (hit) {
         anyHit = true;
@@ -413,6 +459,13 @@ export class Game {
     return [
       `State: ${this.state}`,
       `dt: ${dtMs}ms`,
+      ...(import.meta.env.DEV
+        ? [
+            `pixelPerfectEnabled: ${this.pixelPerfectEnabled}`,
+            `aabbOnly: ${this.debugAabbOnly}`,
+            `visualOffsetY: 0`
+          ]
+        : []),
       `Up Held: ${this.lastInput.upHeld}`,
       `Up Pressed: ${this.lastInput.upPressedThisFrame}`,
       `Down Held: ${this.lastInput.downHeld}`,

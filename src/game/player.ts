@@ -18,7 +18,7 @@ export class Player {
   jumpHoldTimer: number;
   jumpBufferTimer: number;
 
-  readonly gravity = 5400;
+  readonly gravity = 3240;
   readonly jumpVelocity = -4050;
   readonly jumpHoldAcceleration = -8100;
   readonly maxJumpHoldTime = 0.2;

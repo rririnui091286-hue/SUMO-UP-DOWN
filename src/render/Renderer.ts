@@ -5,17 +5,28 @@ type AlphaMask = {
 };
 
 export class Renderer {
-  // Pixels of transparent padding at bottom of each sprite image (tuneable)
-  private static readonly PLAYER_FEET_PAD_PX = 0;
-  private static readonly ROCK_BASE_PAD_PX = 0;
-  private static readonly SPEAR_BASE_PAD_PX = 0;
+  private static readonly FOOT_ALPHA_THRESHOLD = 32;
   private ctx: CanvasRenderingContext2D;
   private spriteImage: HTMLImageElement | null = null;
   private spriteReady = false;
   private spriteFrameWidth = 0;
   private spriteMasks: Array<AlphaMask | null> = [];
   private spriteMaskHeight = 0;
+  private playerBottomPadPx: number | null = null;
+  private playerBottomPadStats: { min: number; median: number; max: number } | null = null;
+  private playerFrameBottomPadPx: number[] | null = null;
   private obstacleMasks: Partial<Record<'JUMP_OVER' | 'SLIDE_UNDER', AlphaMask>> = {};
+  private obstacleBottomPadPx: Partial<Record<'JUMP_OVER' | 'SLIDE_UNDER', number>> = {};
+  private debugRenderOffsetX = 0;
+  private debugRenderOffsetY = 0;
+  private debugFootpoint = false;
+  private debugFootpointLogCounter = 0;
+  private debugPixelRects:
+    | {
+        player: { x: number; y: number; width: number; height: number };
+        obstacle: { x: number; y: number; width: number; height: number };
+      }
+    | null = null;
   private bgImages: Record<'beach' | 'jungle' | 'city' | 'space', HTMLImageElement> | null = null;
   private bgReady: Record<'beach' | 'jungle' | 'city' | 'space', boolean> | null = null;
   private obstacleImages: Record<'JUMP_OVER' | 'SLIDE_UNDER', HTMLImageElement> | null = null;
@@ -43,6 +54,34 @@ export class Renderer {
       this.spriteFrameWidth = Math.floor(img.width / 5);
       this.spriteMaskHeight = img.height;
       this.spriteMasks = new Array(5).fill(null);
+      if (this.spriteFrameWidth > 0 && this.spriteMaskHeight > 0) {
+        const pads: number[] = [];
+        for (let i = 0; i < 5; i += 1) {
+          const pad = this.getBottomOpaquePadding(img, Renderer.FOOT_ALPHA_THRESHOLD, {
+            sx: i * this.spriteFrameWidth,
+            sy: 0,
+            sw: this.spriteFrameWidth,
+            sh: this.spriteMaskHeight
+          });
+          pads.push(pad);
+        }
+        const median = this.getMedian(pads);
+        const min = Math.min(...pads);
+        const max = Math.max(...pads);
+        this.playerBottomPadPx = median;
+        this.playerBottomPadStats = { min, median, max };
+        this.playerFrameBottomPadPx = pads;
+        if (import.meta.env.DEV) {
+          const spread = max - min;
+          if (spread > 20) {
+            console.warn(
+              `[padding] player spread=${spread}px min=${min} median=${median} max=${max}`
+            );
+          } else {
+            console.log(`[padding] player min=${min} median=${median} max=${max}`);
+          }
+        }
+      }
       this.spriteReady = this.spriteFrameWidth > 0;
     };
     img.src = `${import.meta.env.BASE_URL}assets/player/player_sumo_runner_sprites.png`;
@@ -96,6 +135,14 @@ export class Renderer {
           const mask = this.buildMaskFromImage(img, 0, 0, img.width, img.height);
           if (mask) {
             this.obstacleMasks[key as keyof typeof this.obstacleMasks] = mask;
+          }
+        }
+        if (this.obstacleBottomPadPx[key as keyof typeof this.obstacleBottomPadPx] === undefined) {
+          const pad = this.getBottomOpaquePadding(img, Renderer.FOOT_ALPHA_THRESHOLD);
+          this.obstacleBottomPadPx[key as keyof typeof this.obstacleBottomPadPx] = pad;
+          if (import.meta.env.DEV) {
+            const label = key === 'JUMP_OVER' ? 'rock' : 'spear';
+            console.log(`[padding] ${label}=${pad}`);
           }
         }
       };
@@ -195,9 +242,8 @@ export class Renderer {
     if (invulnerable) {
       this.ctx.globalAlpha = 0.6;
     }
-    const offsetY = y - (groundY - standingHeight);
     let drawX = x;
-    let drawY = visualGroundY - standingHeight + offsetY;
+    let drawY = y;
     if (deathProgress !== undefined) {
       const clamped = Math.max(0, Math.min(1, deathProgress));
       const fall = clamped * 42;
@@ -241,8 +287,36 @@ export class Renderer {
       const drawWidth = sw * scale;
       const drawHeight = sh * scale;
       const alignedX = visualX + (visualWidth - drawWidth) * 0.5;
-      const alignedY = visualY + (visualHeight - drawHeight);
-      const paddedAlignedY = alignedY + Renderer.PLAYER_FEET_PAD_PX;
+      const framePad =
+        this.playerFrameBottomPadPx && this.playerFrameBottomPadPx[frameIndex] !== undefined
+          ? this.playerFrameBottomPadPx[frameIndex]
+          : this.playerBottomPadPx ?? 0;
+      const opaqueBottom = Math.max(0, (sh - framePad) * scale);
+      const bottomY = visualY + visualHeight;
+      const bottomOffset = bottomY - groundY;
+      const alignedY = visualGroundY + bottomOffset - opaqueBottom;
+      if (import.meta.env.DEV && this.debugFootpoint) {
+        const footpointY = alignedY + opaqueBottom;
+        const footpointX = alignedX + drawWidth * 0.5;
+        this.ctx.save();
+        this.ctx.fillStyle = '#00e5ff';
+        this.ctx.beginPath();
+        this.ctx.arc(footpointX, footpointY, 3, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.restore();
+        this.debugFootpointLogCounter += 1;
+        if (this.debugFootpointLogCounter % 30 === 0) {
+          console.log('[footpoint]', {
+            frameIndex,
+            framePad,
+            spriteHeight: sh,
+            opaqueBottom: Math.round(opaqueBottom),
+            alignedY: Math.round(alignedY),
+            footpointY: Math.round(footpointY),
+            visualGroundY: Math.round(visualGroundY)
+          });
+        }
+      }
       const sx = sxBase;
       const sy = 0;
       this.ctx.drawImage(
@@ -252,7 +326,7 @@ export class Renderer {
         sw,
         sh,
         alignedX,
-        paddedAlignedY,
+        alignedY,
         drawWidth,
         drawHeight
       );
@@ -366,28 +440,29 @@ export class Renderer {
     visualGroundY: number,
     type: 'JUMP_OVER' | 'SLIDE_UNDER'
   ) {
-    const visualY = y + (visualGroundY - groundY);
-    const pad = type === 'JUMP_OVER' ? Renderer.ROCK_BASE_PAD_PX : Renderer.SPEAR_BASE_PAD_PX;
     if (this.obstacleImages && this.obstacleReady && this.obstacleReady[type]) {
       const img = this.obstacleImages[type];
       const scale = Math.min(width / img.width, height / img.height);
       const drawWidth = img.width * scale;
       const drawHeight = img.height * scale;
       const drawX = x + (width - drawWidth) * 0.5;
-      const drawY = visualY + height - drawHeight;
-      const paddedDrawY = drawY + pad;
-      this.ctx.drawImage(img, drawX, paddedDrawY, drawWidth, drawHeight);
+      const bottomPad = this.obstacleBottomPadPx[type] ?? 0;
+      const opaqueBottom = Math.max(0, (img.height - bottomPad) * scale);
+      const bottomY = y + height;
+      const bottomOffset = bottomY - groundY;
+      const drawY = visualGroundY + bottomOffset - opaqueBottom;
+      this.ctx.drawImage(img, drawX, drawY, drawWidth, drawHeight);
       if (import.meta.env.DEV) {
         this.drawDebugTick(drawX + drawWidth * 0.5, visualGroundY, '#ff3b30');
-        this.drawDebugTick(drawX + drawWidth * 0.5, visualY + height, '#4cd964');
+        this.drawDebugTick(drawX + drawWidth * 0.5, y + height, '#4cd964');
       }
       return;
     }
     this.ctx.fillStyle = type === 'JUMP_OVER' ? '#5dd39e' : '#5fa8ff';
-    this.ctx.fillRect(x, visualY, width, height);
+    this.ctx.fillRect(x, y, width, height);
     if (import.meta.env.DEV) {
       this.drawDebugTick(x + width * 0.5, visualGroundY, '#ff3b30');
-      this.drawDebugTick(x + width * 0.5, visualY + height, '#4cd964');
+      this.drawDebugTick(x + width * 0.5, y + height, '#4cd964');
     }
   }
 
@@ -421,6 +496,48 @@ export class Renderer {
     this.ctx.restore();
   }
 
+  drawDebugLabeledRect(x: number, y: number, width: number, height: number, color: string, label: string) {
+    this.ctx.save();
+    this.ctx.strokeStyle = color;
+    this.ctx.lineWidth = 1;
+    this.ctx.strokeRect(x, y, width, height);
+    this.ctx.fillStyle = color;
+    this.ctx.font = '12px monospace';
+    this.ctx.fillText(label, x + 2, y - 4);
+    this.ctx.restore();
+  }
+
+  drawPixelPerfectDebugRects() {
+    if (!this.debugPixelRects) return;
+    const { player, obstacle } = this.debugPixelRects;
+    const ox = this.debugRenderOffsetX;
+    const oy = this.debugRenderOffsetY;
+    this.drawDebugLabeledRect(
+      player.x + ox,
+      player.y + oy,
+      player.width,
+      player.height,
+      '#ff9500',
+      'playerDraw'
+    );
+    this.drawDebugLabeledRect(
+      obstacle.x + ox,
+      obstacle.y + oy,
+      obstacle.width,
+      obstacle.height,
+      '#34c759',
+      'obstacleDraw'
+    );
+  }
+
+  setDebugRenderOffset(x: number, y: number) {
+    this.debugRenderOffsetX = x;
+    this.debugRenderOffsetY = y;
+  }
+
+  setFootpointDebug(enabled: boolean) {
+    this.debugFootpoint = enabled;
+  }
   pixelPerfectHit(
     playerRect: { x: number; y: number; width: number; height: number },
     renderState: {
@@ -431,7 +548,8 @@ export class Renderer {
       isGrounded: boolean;
     },
     obstacleRect: { x: number; y: number; width: number; height: number },
-    type: 'JUMP_OVER' | 'SLIDE_UNDER'
+    type: 'JUMP_OVER' | 'SLIDE_UNDER',
+    yOffset: number
   ): boolean | null {
     if (!this.spriteReady || !this.spriteImage || !this.spriteFrameWidth) return null;
     if (!this.obstacleImages || !this.obstacleReady || !this.obstacleReady[type]) return null;
@@ -440,29 +558,88 @@ export class Renderer {
     if (!playerMask || !obstacleMask) return null;
 
     const playerDraw = this.getSpriteDrawRect(
-      playerRect,
+      {
+        x: playerRect.x,
+        y: playerRect.y + yOffset,
+        width: playerRect.width,
+        height: playerRect.height
+      },
       this.spriteFrameWidth,
-      this.spriteMaskHeight
+      this.spriteMaskHeight,
+      this.playerBottomPadPx ?? 0
     );
     const obstacleDraw = this.getSpriteDrawRect(
-      obstacleRect,
+      {
+        x: obstacleRect.x,
+        y: obstacleRect.y + yOffset,
+        width: obstacleRect.width,
+        height: obstacleRect.height
+      },
       obstacleMask.width,
-      obstacleMask.height
+      obstacleMask.height,
+      this.obstacleBottomPadPx[type] ?? 0
     );
+    if (import.meta.env.DEV) {
+      const playerCenter = playerDraw.x + playerDraw.width * 0.5;
+      const obstacleCenter = obstacleDraw.x + obstacleDraw.width * 0.5;
+      if (Math.abs(playerCenter - obstacleCenter) < 200) {
+        this.debugPixelRects = { player: playerDraw, obstacle: obstacleDraw };
+      }
+    }
     return this.pixelPerfectOverlap(playerDraw, playerMask, obstacleDraw, obstacleMask);
   }
 
   private getSpriteDrawRect(
     rect: { x: number; y: number; width: number; height: number },
     sourceWidth: number,
-    sourceHeight: number
+    sourceHeight: number,
+    bottomPadPx: number
   ) {
     const scale = Math.min(rect.width / sourceWidth, rect.height / sourceHeight);
     const drawWidth = sourceWidth * scale;
     const drawHeight = sourceHeight * scale;
     const drawX = rect.x + (rect.width - drawWidth) * 0.5;
-    const drawY = rect.y + (rect.height - drawHeight);
+    const opaqueBottom = Math.max(0, (sourceHeight - bottomPadPx) * scale);
+    const bottomY = rect.y + rect.height;
+    const drawY = bottomY - opaqueBottom;
     return { x: drawX, y: drawY, width: drawWidth, height: drawHeight };
+  }
+
+  private getBottomOpaquePadding(
+    img: HTMLImageElement,
+    alphaThreshold: number,
+    frame?: { sx: number; sy: number; sw: number; sh: number }
+  ) {
+    const sx = frame?.sx ?? 0;
+    const sy = frame?.sy ?? 0;
+    const sw = frame?.sw ?? img.width;
+    const sh = frame?.sh ?? img.height;
+    if (!sw || !sh) return 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = sw;
+    canvas.height = sh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return 0;
+    ctx.clearRect(0, 0, sw, sh);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    const data = ctx.getImageData(0, 0, sw, sh).data;
+    for (let y = sh - 1; y >= 0; y -= 1) {
+      const rowStart = y * sw * 4;
+      for (let x = 0; x < sw; x += 1) {
+        if (data[rowStart + x * 4 + 3] > alphaThreshold) {
+          return sh - 1 - y;
+        }
+      }
+    }
+    return sh;
+  }
+
+  private getMedian(values: number[]) {
+    if (values.length === 0) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    if (sorted.length % 2 === 1) return sorted[mid];
+    return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
   }
 
   private getSpriteMask(frameIndex: number) {
