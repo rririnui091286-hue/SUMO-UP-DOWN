@@ -118,8 +118,8 @@ export class ObstacleManager {
 
     const width = 270;
     const height = 108;
-    const playerStandingHeight = 270;
-    const spearClearance = playerStandingHeight * 0.55;
+    const rockHeight = 136;
+    const spearClearance = rockHeight - height * 0.5 - 40;
     const bottom = this.groundY - spearClearance;
     const y = bottom - height;
     this.obstacles.push({ x, y, width, height, type });

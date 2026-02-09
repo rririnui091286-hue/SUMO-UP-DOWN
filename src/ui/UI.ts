@@ -98,7 +98,7 @@ export class UI {
     this.splashOverlayEl.style.pointerEvents = 'none';
 
     const splashTitle = document.createElement('div');
-    splashTitle.textContent = 'Endless Runner';
+    splashTitle.textContent = 'Sumo Up Down';
     splashTitle.style.fontSize = '40px';
     splashTitle.style.fontWeight = '800';
     splashTitle.style.letterSpacing = '0.08em';
