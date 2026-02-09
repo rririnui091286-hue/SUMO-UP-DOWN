@@ -1,0 +1,53 @@
+# Endless Runner MVP — Product Requirements Document
+
+## Overview
+Minimal side-scrolling endless runner game for desktop browsers. Player controls a continuously running character that must jump or slide under obstacles. Focus is on responsive input, animation/rendering loops, and basic audio/visual feedback.
+
+## Goals
+- Responsive jump and slide mechanics.
+- Track time-based survival score with session-best display.
+- Smooth difficulty ramp (speed and obstacle frequency) with a maximum cap.
+- Basic HUD: timer, lives, session-best, speed progress bar.
+- Pause functionality with overlay and Resume button.
+- Minimal sound effects and animations.
+
+## Non-Goals
+- Multiplayer, leaderboards, or persistent storage beyond session.
+- Power-ups or advanced obstacles.
+- Music score or complex character skins.
+- Advanced UI polish.
+
+## Users
+- **Player**: Desktop browser user with keyboard control (Up = Jump, Down = Slide, P = Pause).
+
+## Core Workflows
+1. Splash screen → skippable by key press.
+2. Start overlay → displays Start button, controls, objective line.
+3. Countdown 3–2–1 + “Get Ready” prompt (~0.5s).
+4. Gameplay:
+   - Character runs automatically on fixed ground.
+   - Obstacles spawn from right, two types (jump-over, slide-under).
+   - Jump/Slide mechanics with buffers; jump-cancel allowed.
+5. Collision & Lives:
+   - 3 lives per run, knockback + flashing invulnerability 3s, safe obstacle spawn margin 1.5s.
+6. Scoring & HUD:
+   - Time-based score, session-best displayed.
+   - HUD shows timer, lives (hearts), session-best, speed progress.
+7. Difficulty progression: Smooth speed and spawn frequency ramp, capped.
+8. Pause: P key → overlay, HUD frozen, audio muted.
+9. Game Over: Death animation (~1.5s), final stats displayed, restart returns to Start overlay.
+
+## Acceptance Criteria
+- Character responds correctly to jump/slide inputs.
+- Obstacles spawn/move properly; collisions handled.
+- Timer and session-best update correctly.
+- Difficulty ramps and caps.
+- Pause/resume works.
+- Game Over triggers correctly.
+- Restart returns to Start overlay.
+
+## Open/Deferred
+- Simultaneous obstacle collision edge behavior.
+- Tab focus behavior.
+- Minor UI polish (colors, shadows).
+- Optional music track.
